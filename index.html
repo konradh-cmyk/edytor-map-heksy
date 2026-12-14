@@ -1,0 +1,581 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Edytor map na heksach</title>
+<meta name="claude:search" content="Edytor map na siatce heksagonalnej do planowania plansz gry kosmicznej. Wybierasz typ pola (duża lub mała asteroida, strefa kontroli, strefa wystawiania drużyny) i klikasz heksy, by je oznaczyć. Ciemne, kosmiczne tło z planszą heksów, boczny panel z narzędziami, zapisem map i eksportem do JSON.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Exo+2:wght@500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#070b17;--panel:#0e1528;--line:#22304f;--ink:#e6ecf8;--mute:#8d9ab8;--acc:#ffb547;
+--big:#8a8f9c;--small:#b3a58f;--ctrl:#ffb547;--blue:#3d8bff;--red:#ff4d5e}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.45 Inter,system-ui,sans-serif;overflow-x:clip;min-height:100vh}
+button,input,select,textarea{font:inherit;color:inherit}
+.app{display:grid;grid-template-columns:270px minmax(0,1fr);min-height:100vh}
+aside{background:var(--panel);border-right:1px solid var(--line);padding:16px 14px;display:flex;flex-direction:column;gap:16px;overflow-y:auto;max-height:100vh;position:sticky;top:0}
+h1{font:700 18px/1.1 "Exo 2",sans-serif;margin:0;letter-spacing:.01em}
+h1 small{display:block;font:400 12px Inter,sans-serif;color:var(--mute);margin-top:4px}
+h2{font:600 12px Inter,sans-serif;color:var(--mute);margin:0 0 8px}
+section{border-top:1px solid var(--line);padding-top:12px}
+.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.row>label{color:var(--mute);font-size:12px}
+input[type=number],input[type=text],select,textarea{background:#0a1020;border:1px solid var(--line);border-radius:6px;padding:6px 8px;font-size:13px}
+input[type=number]{width:58px}
+input:focus-visible,select:focus-visible,button:focus-visible,textarea:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+button{background:#16203a;border:1px solid var(--line);border-radius:6px;padding:6px 10px;cursor:pointer;font-size:12.5px}
+button:hover{background:#1c2948}
+button.pri{background:var(--acc);color:#1a1205;border-color:var(--acc);font-weight:600}
+button.pri:hover{filter:brightness(1.08)}
+button:disabled{opacity:.4;cursor:default}
+.tools{display:grid;gap:4px}
+.tool{display:grid;grid-template-columns:26px 1fr auto auto;gap:8px;align-items:center;text-align:left;padding:5px 8px;background:transparent;border-color:transparent}
+.tool:hover{background:#16203a}
+.tool[aria-pressed=true]{background:#1a2647;border-color:#3a4f80}
+.tool svg{width:26px;height:26px;display:block}
+.tool .n{color:var(--mute);font-variant-numeric:tabular-nums;font-size:12px}
+.tool kbd{font:11px Inter;color:var(--mute);border:1px solid var(--line);border-radius:4px;padding:0 5px}
+.chk{display:flex;gap:7px;align-items:center;cursor:pointer;font-size:12.5px;padding:2px 0}
+.chk input{accent-color:var(--acc);width:14px;height:14px}
+.hint{color:var(--mute);font-size:11.5px;margin:6px 0 0}
+.lib{display:grid;gap:3px;margin-top:8px;max-height:180px;overflow-y:auto}
+.lib div{display:flex;align-items:center;gap:4px;padding:3px 4px 3px 8px;border-radius:5px;background:#0a1020}
+.lib span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px}
+.lib button{padding:2px 7px;font-size:11.5px}
+.lib .cur{outline:1px solid #3a4f80}
+main{position:relative;display:flex;flex-direction:column;min-height:100vh;
+background:radial-gradient(ellipse at 30% 20%,#14204a 0,transparent 55%),radial-gradient(ellipse at 80% 90%,#2a1036 0,transparent 50%),var(--bg)}
+.bar{display:flex;gap:8px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line);flex-wrap:wrap;background:#070b17cc;backdrop-filter:blur(6px)}
+.bar label{color:var(--mute);font-size:12px}
+.bar .name{font:600 14px "Exo 2",sans-serif;width:240px;border-color:#3a4f80;cursor:text}
+.bar .name:hover{border-color:#5b77b8}
+.bar .sp{flex:1}
+.bar .coord{color:var(--mute);font-variant-numeric:tabular-nums;font-size:12px;min-width:110px}
+.stage{flex:1;display:grid;place-items:center;padding:14px;overflow:hidden}
+#map{width:100%;height:100%;max-height:calc(100vh - 70px);touch-action:none;user-select:none}
+.hex{cursor:pointer}
+.hex .base{fill:#101a33;stroke:#2b3c66;stroke-width:1.2;transition:fill .08s}
+.hex:hover .base{fill:#1a2850;stroke:#5b77b8}
+.hex.deploy_blue .base{fill:url(#stripeB);stroke:#3d8bff}
+.hex.deploy_red .base{fill:url(#stripeR);stroke:#ff4d5e}
+.hex.control_zone .base{fill:#3a2a0e;stroke:var(--ctrl)}
+.hex.big_asteroid .base,.hex.small_asteroid .base{fill:#141b2e}
+.lbl{font:500 3.3px Inter;fill:#8d9ab8;paint-order:stroke;stroke:#0b1122;stroke-width:.9px;pointer-events:none;text-anchor:middle}
+.hex.control_zone .lbl,.hex.deploy_blue .lbl,.hex.deploy_red .lbl{fill:#dfe6f5}
+.dlg{position:fixed;inset:0;background:#0009;display:none;place-items:center;z-index:9;padding:16px}
+.dlg.on{display:grid}
+.dlg>div{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;width:min(560px,100%);display:grid;gap:10px}
+.dlg h3{margin:0;font:700 15px "Exo 2",sans-serif}
+.dlg textarea{width:100%;height:240px;font:12px/1.4 ui-monospace,Menlo,monospace;resize:vertical}
+.dlg p{margin:0;color:var(--mute);font-size:12px}
+.toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#1c2948;border:1px solid #3a4f80;padding:7px 14px;border-radius:8px;font-size:12.5px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:10}
+.toast.on{opacity:1}
+.seg{display:grid;grid-template-columns:1fr 1fr;margin-bottom:6px}
+.seg button{border-radius:0;padding:6px 4px}.seg button:first-child{border-radius:6px 0 0 6px}.seg button:last-child{border-radius:0 6px 6px 0;border-left:0}
+.seg button[aria-pressed=true]{background:#2a3d6e;border-color:#5b77b8;font-weight:600}
+.legend{display:grid;gap:3px;margin-top:8px;font-size:12px}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:7px;vertical-align:-2px;border:1px solid #fff3}
+.stat{margin-top:6px;font-size:12.5px}.stat b{color:var(--acc)}
+#fireOpts select{flex:1}
+@media(max-width:760px){.app{grid-template-columns:1fr}aside{position:static;max-height:none;border-right:0;border-bottom:1px solid var(--line)}main{min-height:70vh}#map{max-height:75vh}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="app">
+<aside>
+  <h1>Edytor map<small>Siatka heksów zgodna z grą (q, r)</small></h1>
+
+  <section>
+    <h2>Rozmiar planszy</h2>
+    <div class="row">
+      <select id="shape" aria-label="Kształt planszy">
+        <option value="hex">Sześciokąt</option>
+        <option value="rect">Prostokąt</option>
+      </select>
+    </div>
+    <div class="row" id="hexSize" style="margin-top:8px">
+      <label for="radius">Promień</label>
+      <input type="number" id="radius" min="1" max="12" value="4">
+      <span class="hint" id="count" style="margin:0"></span>
+    </div>
+    <div class="row" id="rectSize" style="margin-top:8px;display:none">
+      <label for="rw">Szer.</label><input type="number" id="rw" min="2" max="24" value="9">
+      <label for="rh">Wys.</label><input type="number" id="rh" min="2" max="24" value="9">
+    </div>
+  </section>
+
+  <section>
+    <h2>Typ pola</h2>
+    <div class="tools" id="tools"></div>
+    <p class="hint">Kliknij lub przeciągnij po heksach. Klik w pole tego samego typu je czyści. Prawy przycisk zawsze czyści.</p>
+  </section>
+
+  <section>
+    <h2>Opcje</h2>
+    <label class="chk"><input type="checkbox" id="sym"> Symetria środkowa (lustro dla drugiej drużyny)</label>
+    <label class="chk"><input type="checkbox" id="showC"> Pokaż współrzędne</label>
+  </section>
+
+  <section>
+    <h2>Pole widzenia statku</h2>
+    <p class="hint" style="margin:0 0 8px">Wybierz „Statek testowy” (6) i kliknij pole. Klik w statek albo Q/E obraca. Usuwasz przyciskiem „Usuń statek” lub klawiszem Delete.</p>
+    <div class="seg" id="segV"><button data-v="edge">Przód na ścianę</button><button data-v="corner">Przód na róg</button></div>
+    <div class="seg" id="segM" style="grid-template-columns:1fr 1fr 1fr"><button data-m="fire">Strzał</button><button data-m="view" style="border-left:0;border-radius:0">Widok</button><button data-m="sectors">Sektory</button></div>
+    <div id="fireOpts">
+      <div class="row" id="shapeRow"><select id="losShape" aria-label="Kształt strzału"><option value="rays">Promienie (jak w grze)</option><option value="cone">Stożek (wszystkie pola w kącie)</option></select></div>
+      <div class="row" style="margin-top:6px"><select id="losArc" aria-label="Kierunki"></select><label for="losRange">Zasięg</label><input type="number" id="losRange" min="1" max="12" value="4"></div>
+    </div>
+    <label class="chk" style="margin-top:6px"><input type="checkbox" id="smallBlocks"> Mała asteroida też zasłania</label>
+    <div class="row" style="margin-top:6px"><label for="edgeRule">Linia po krawędzi</label><select id="edgeRule"><option value="both">zasłaniają dopiero oba pola</option><option value="any">zasłania już jedno pole</option></select></div>
+    <div class="row" style="margin-top:6px"><button id="rotL" title="Obrót w lewo (Q)">⟲ Obróć (Q)</button><button id="rotR" title="Obrót w prawo (E)">Obróć (E) ⟳</button><button id="rmShip" title="Usuń statek (Delete)">Usuń statek</button></div>
+    <div class="legend" id="legend"></div>
+    <p class="hint" id="losHint"></p>
+    <p class="stat" id="losLine"></p>
+  </section>
+
+  <section>
+    <h2>Zapisane mapy</h2>
+    <div class="row">
+      <button class="pri" id="save">Zapisz</button>
+      <button id="new">Nowa</button>
+      <button id="dup">Duplikuj</button>
+    </div>
+    <div class="lib" id="lib"></div>
+    <p class="hint" id="libHint">Mapy zapisują się w tej przeglądarce. Do przenoszenia i do Godota użyj eksportu JSON.</p>
+  </section>
+
+  <section>
+    <h2>Plik</h2>
+    <div class="row">
+      <button id="exp">Eksport JSON</button>
+      <button id="imp">Import</button>
+      <button id="clear">Wyczyść pola</button>
+    </div>
+  </section>
+</aside>
+
+<main>
+  <div class="bar">
+    <label for="name">Nazwa</label><input class="name" id="name" type="text" maxlength="80" value="Nowa mapa" title="Kliknij i wpisz nazwę, potem Zapisz">
+    <button id="undo" title="Cofnij (Cmd+Z)">Cofnij</button>
+    <button id="redo" title="Ponów (Cmd+Shift+Z)">Ponów</button>
+    <span class="sp"></span>
+    <span class="coord" id="coord">najedź na pole</span>
+  </div>
+  <div class="stage"><svg id="map" role="img" aria-label="Plansza heksagonalna"></svg></div>
+</main>
+</div>
+
+<div class="dlg" id="dExp"><div>
+  <h3>Eksport mapy</h3>
+  <p>Współrzędne osiowe: q odpowiada Vector2i.x, r odpowiada Vector2i.y (jak w HexGrid). Pola puste nie są zapisywane.</p>
+  <textarea id="expTxt" readonly></textarea>
+  <div class="row"><button class="pri" id="copy">Kopiuj</button><button id="dl" hidden>Pobierz plik .json</button><span class="sp" style="flex:1"></span><button data-close>Zamknij</button></div>
+</div></div>
+
+<div class="dlg" id="dImp"><div>
+  <h3>Import mapy</h3>
+  <p>Wklej JSON z eksportu albo wybierz plik .json.</p>
+  <textarea id="impTxt" placeholder='{"format":"talia-kart-map", ...}'></textarea>
+  <div class="row"><input type="file" id="file" accept=".json,application/json"><span class="sp" style="flex:1"></span><button data-close>Anuluj</button><button class="pri" id="impGo">Wczytaj</button></div>
+  <p id="impErr" style="color:var(--red)"></p>
+</div></div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+{
+const TYPES=[
+  {id:'big_asteroid',name:'Duża asteroida',key:'1'},
+  {id:'small_asteroid',name:'Mała asteroida',key:'2'},
+  {id:'control_zone',name:'Strefa kontroli',key:'3'},
+  {id:'deploy_blue',name:'Wystawianie: Niebieski',key:'4'},
+  {id:'deploy_red',name:'Wystawianie: Czerwony',key:'5'},
+  {id:'',name:'Gumka (puste pole)',key:'0'},
+  {id:'ship',name:'Statek testowy',key:'6'}
+];
+const MIRROR={deploy_blue:'deploy_red',deploy_red:'deploy_blue'};
+const S=10, R3=Math.sqrt(3), NS='http://www.w3.org/2000/svg';
+const $=id=>document.getElementById(id);
+const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+
+let map=store.get('hexmap.current',null)||blank();
+let tool='big_asteroid', undo=[], redo=[], painting=null, libKey=store.get('hexmap.currentKey',null);
+
+function blank(){return {name:'Nowa mapa',shape:{type:'hex',radius:4},cells:{}}}
+const k=(q,r)=>q+','+r;
+
+function boardHexes(){
+  const s=map.shape, out=[];
+  if(s.type==='rect'){
+    const r0=-Math.floor((s.height-1)/2), c0=-Math.floor((s.width-1)/2);
+    for(let r=r0;r<r0+s.height;r++)for(let c=c0;c<c0+s.width;c++)out.push([c-Math.floor(r/2),r]);
+  }else{
+    const n=s.radius;
+    for(let q=-n;q<=n;q++)for(let r=Math.max(-n,-q-n);r<=Math.min(n,-q+n);r++)out.push([q,r]);
+  }
+  return out;
+}
+const px=(q,r)=>[S*(R3*q+R3/2*r),S*1.5*r];
+function corners(x,y,s){let p=[];for(let i=0;i<6;i++){const a=(60*i-30)*Math.PI/180;p.push((x+Math.cos(a)*s).toFixed(2)+','+(y+Math.sin(a)*s).toFixed(2))}return p.join(' ')}
+function rnd(q,r,i){const v=Math.sin(q*127.1+r*311.7+i*74.7)*43758.5453;return v-Math.floor(v)}
+function rock(x,y,rad,q,r,seed){let p=[];const n=9;for(let i=0;i<n;i++){const a=i/n*Math.PI*2+rnd(q,r,seed)*.6,d=rad*(.72+rnd(q,r,i+seed)*.32);p.push((x+Math.cos(a)*d).toFixed(2)+','+(y+Math.sin(a)*d).toFixed(2))}return p.join(' ')}
+
+function deco(t,x,y,q,r){
+  if(t==='big_asteroid')return `<polygon points="${rock(x,y,8.2,q,r,3)}" fill="#6f7584" stroke="#a7adba" stroke-width=".7"/><circle cx="${x-2.2}" cy="${y-1.5}" r="1.6" fill="#575d6b"/><circle cx="${x+2.6}" cy="${y+2}" r="1.1" fill="#575d6b"/><circle cx="${x+1}" cy="${y-3.6}" r=".7" fill="#575d6b"/>`;
+  if(t==='small_asteroid')return `<polygon points="${rock(x-1.5,y+1,3.6,q,r,5)}" fill="#9b8f7c" stroke="#cbbfa9" stroke-width=".6"/><polygon points="${rock(x+3.2,y-2.6,2,q,r,9)}" fill="#9b8f7c" stroke="#cbbfa9" stroke-width=".5"/>`;
+  if(t==='control_zone')return `<polygon points="${corners(x,y,6.4)}" fill="none" stroke="#ffb547" stroke-width=".8" stroke-dasharray="1.6 1.2"/><circle cx="${x}" cy="${y}" r="2.2" fill="#ffb547"/>`;
+  if(t==='deploy_blue'||t==='deploy_red'){const c=t==='deploy_blue'?'#7fb2ff':'#ff8c97';return `<path d="M${x-3} ${y+2.2}L${x} ${y-2.8}L${x+3} ${y+2.2}L${x} ${y+.8}Z" fill="${c}"/>`}
+  return '';
+}
+function icon(t){
+  if(t==='ship')return `<svg viewBox="-11 -11 22 22"><polygon points="${corners(0,0,10)}" fill="#101a33" stroke="#5fe1ff"/><path d="M6 0L-4 -4.5L-2 0L-4 4.5Z" fill="#e6ecf8"/></svg>`;
+  if(!t)return `<svg viewBox="-11 -11 22 22"><polygon points="${corners(0,0,10)}" fill="#101a33" stroke="#2b3c66"/><path d="M-3 -3L3 3M3 -3L-3 3" stroke="#8d9ab8" stroke-width="1.3"/></svg>`;
+  const base=t==='control_zone'?'fill="#3a2a0e" stroke="#ffb547"':t==='deploy_blue'?'fill="url(#stripeB)" stroke="#3d8bff"':t==='deploy_red'?'fill="url(#stripeR)" stroke="#ff4d5e"':'fill="#141b2e" stroke="#2b3c66"';
+  return `<svg viewBox="-11 -11 22 22"><polygon points="${corners(0,0,10)}" ${base}/>${deco(t,0,0,1,2)}</svg>`;
+}
+
+const DEFS=`<defs><pattern id="stripeB" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="4" height="4" fill="#13285a"/><rect width="1.6" height="4" fill="#1f4290"/></pattern><pattern id="stripeR" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="4" height="4" fill="#4a1520"/><rect width="1.6" height="4" fill="#7a2232"/></pattern></defs>`;
+
+function draw(){
+  const hs=boardHexes(), svg=$('map');
+  let minX=1e9,minY=1e9,maxX=-1e9,maxY=-1e9, body='';
+  const showC=$('showC').checked;
+  for(const [q,r] of hs){
+    const [x,y]=px(q,r), t=map.cells[k(q,r)]||'';
+    minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);
+    body+=`<g class="hex ${t}" data-q="${q}" data-r="${r}"><polygon class="base" points="${corners(x,y,S-.4)}"/>${deco(t,x,y,q,r)}${showC?`<text class="lbl" x="${x}" y="${y+(t?7.2:1.2)}">${q},${r}</text>`:''}</g>`;
+  }
+  const pad=S+2;
+  svg.setAttribute('viewBox',`${minX-pad} ${minY-pad} ${maxX-minX+pad*2} ${maxY-minY+pad*2}`);
+  svg.innerHTML=DEFS+body+losLayer(hs);
+  $('count').textContent=hs.length+' pól';
+  counts(hs);
+}
+function counts(hs){
+  const c={};for(const [q,r] of hs){const t=map.cells[k(q,r)]||'';c[t]=(c[t]||0)+1}
+  document.querySelectorAll('.tool').forEach(b=>{if(b.dataset.t!=='ship')b.querySelector('.n').textContent=c[b.dataset.t]||0});
+}
+function renderTools(){
+  $('tools').innerHTML=DEFS.replace('<defs>','<svg width="0" height="0" style="position:absolute"><defs>').replace('</defs>','</defs></svg>')+
+    TYPES.map(t=>`<button class="tool" data-t="${t.id}" aria-pressed="${t.id===tool}">${icon(t.id)}<span>${t.name}</span><span class="n">${t.id==='ship'?'':0}</span><kbd>${t.key}</kbd></button>`).join('');
+}
+function setTool(t){tool=t;document.querySelectorAll('.tool').forEach(b=>b.setAttribute('aria-pressed',b.dataset.t===t))}
+
+function snapshot(){undo.push(JSON.stringify(map));if(undo.length>200)undo.shift();redo=[];btns()}
+function btns(){$('undo').disabled=!undo.length;$('redo').disabled=!redo.length}
+function persist(){store.set('hexmap.current',map)}
+function inBoard(q,r){return boardHexes().some(h=>h[0]===q&&h[1]===r)}
+
+function setCell(q,r,t){
+  const key=k(q,r);
+  if(t)map.cells[key]=t;else delete map.cells[key];
+  if($('sym').checked&&(q||r)&&inBoard(-q,-r)){
+    const mt=t?(MIRROR[t]||t):'';const mk=k(-q,-r);
+    if(mt)map.cells[mk]=mt;else delete map.cells[mk];
+  }
+}
+function hexAt(e){const g=e.target.closest&&e.target.closest('.hex');return g?[+g.dataset.q,+g.dataset.r]:null}
+
+const svg=$('map');
+svg.addEventListener('contextmenu',e=>e.preventDefault());
+svg.addEventListener('pointerdown',e=>{
+  const h=hexAt(e);if(!h)return;
+  const rb=e.button===2||(e.button===0&&e.ctrlKey);
+  if(tool==='ship'||(rb&&ship&&ship.q===h[0]&&ship.r===h[1])){
+    if(rb)ship=null;
+    else if(ship&&ship.q===h[0]&&ship.r===h[1])ship.f=(ship.f+1)%6;
+    else ship={q:h[0],r:h[1],f:ship?ship.f:(h[1]>0?4:1)};
+    saveLos();draw();return;
+  }
+  snapshot();
+  const cur=map.cells[k(...h)]||'';
+  painting=rb?'':(cur===tool&&tool?'':tool);
+  setCell(h[0],h[1],painting);draw();persist();
+  svg.setPointerCapture(e.pointerId);
+});
+svg.addEventListener('pointermove',e=>{
+  const el=document.elementFromPoint(e.clientX,e.clientY);
+  const g=el&&el.closest&&el.closest('.hex');
+  $('coord').textContent=g?`q ${g.dataset.q}, r ${g.dataset.r}`:'najedź na pole';
+  const nh=g?[+g.dataset.q,+g.dataset.r]:null;
+  if(painting===null&&ship&&los.m==='fire'&&los.shape==='cone'&&String(nh)!==String(hover)){hover=nh;draw()}
+  if(painting===null||!g)return;
+  const q=+g.dataset.q,r=+g.dataset.r;
+  if((map.cells[k(q,r)]||'')!==painting){setCell(q,r,painting);draw();persist()}
+});
+const stop=()=>{painting=null};
+svg.addEventListener('pointerup',stop);
+svg.addEventListener('pointerleave',()=>{if(hover){hover=null;draw()}});svg.addEventListener('pointercancel',stop);
+
+$('tools').addEventListener('click',e=>{const b=e.target.closest('.tool');if(b)setTool(b.dataset.t)});
+
+function syncShapeUI(){
+  const s=map.shape;$('shape').value=s.type;
+  $('hexSize').style.display=s.type==='hex'?'flex':'none';
+  $('rectSize').style.display=s.type==='rect'?'flex':'none';
+  if(s.type==='hex')$('radius').value=s.radius;else{$('rw').value=s.width;$('rh').value=s.height}
+  $('name').value=map.name;
+}
+const clamp=(v,a,b,d)=>{v=parseInt(v,10);return isNaN(v)?d:Math.max(a,Math.min(b,v))};
+function onShape(){
+  snapshot();
+  const t=$('shape').value;
+  map.shape=t==='hex'?{type:'hex',radius:clamp($('radius').value,1,12,4)}:{type:'rect',width:clamp($('rw').value,2,24,9),height:clamp($('rh').value,2,24,9)};
+  syncShapeUI();draw();persist();
+}
+['shape','radius','rw','rh'].forEach(id=>$(id).addEventListener('change',onShape));
+$('showC').addEventListener('change',()=>{store.set('hexmap.showC',$('showC').checked);draw()});
+$('sym').addEventListener('change',()=>store.set('hexmap.sym',$('sym').checked));
+$('name').addEventListener('input',()=>{map.name=$('name').value.trim()||'Bez nazwy';persist()});
+$('name').addEventListener('keydown',e=>{if(e.key==='Enter'){$('name').blur();saveLib()}});
+
+function doUndo(){if(!undo.length)return;redo.push(JSON.stringify(map));map=JSON.parse(undo.pop());syncShapeUI();draw();persist();btns()}
+function doRedo(){if(!redo.length)return;undo.push(JSON.stringify(map));map=JSON.parse(redo.pop());syncShapeUI();draw();persist();btns()}
+$('undo').onclick=doUndo;$('redo').onclick=doRedo;
+$('clear').onclick=()=>{snapshot();map.cells={};draw();persist();toast('Wyczyszczono pola (Cofnij przywraca)')};
+
+document.addEventListener('keydown',e=>{
+  if(e.target.matches('input,textarea,select'))return;
+  if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?doRedo():doUndo();return}
+  if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='s'){e.preventDefault();saveLib();return}
+  if(ship&&(e.key==='Delete'||e.key==='Backspace')){removeShip();return}
+  if(ship&&(e.key==='q'||e.key==='Q')){rotate(-1);return}
+  if(ship&&(e.key==='e'||e.key==='E')){rotate(1);return}
+  const t=TYPES.find(t=>t.key===e.key);if(t&&!e.metaKey&&!e.ctrlKey)setTool(t.id);
+});
+
+/* biblioteka */
+function lib(){return store.get('hexmap.library',{})}
+function renderLib(){
+  const L=lib(), keys=Object.keys(L).sort((a,b)=>(L[b].saved||0)-(L[a].saved||0));
+  $('lib').innerHTML=keys.map(key=>`<div class="${key===libKey?'cur':''}"><span title="${esc(L[key].name)}">${esc(L[key].name)}</span><button data-load="${esc(key)}">Otwórz</button><button data-del="${esc(key)}" aria-label="Usuń">✕</button></div>`).join('');
+}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function saveLib(){
+  const L=lib();if(!libKey||!L[libKey])libKey='m'+Date.now();
+  L[libKey]={...JSON.parse(JSON.stringify(map)),saved:Date.now()};
+  store.set('hexmap.library',L);store.set('hexmap.currentKey',libKey);renderLib();toast('Zapisano „'+map.name+'”');
+}
+$('save').onclick=saveLib;
+$('new').onclick=()=>{snapshot();map=blank();libKey=null;store.set('hexmap.currentKey',null);syncShapeUI();draw();persist();renderLib()};
+$('dup').onclick=()=>{map.name=map.name+' (kopia)';libKey=null;saveLib();syncShapeUI()};
+let delArm=null;
+$('lib').addEventListener('click',e=>{
+  const L=lib(), b=e.target.closest('button');if(!b)return;
+  if(b.dataset.load){snapshot();const m=L[b.dataset.load];map={name:m.name,shape:m.shape,cells:m.cells};libKey=b.dataset.load;store.set('hexmap.currentKey',libKey);syncShapeUI();draw();persist();renderLib()}
+  if(b.dataset.del){
+    if(delArm!==b.dataset.del){delArm=b.dataset.del;b.textContent='Usuń?';setTimeout(()=>{delArm=null;renderLib()},2500);return}
+    delete L[b.dataset.del];store.set('hexmap.library',L);if(libKey===b.dataset.del)libKey=null;delArm=null;renderLib();toast('Usunięto mapę');
+  }
+});
+
+/* eksport / import */
+function exportObj(){
+  const hs=boardHexes(), cells=[];
+  for(const [q,r] of hs){const t=map.cells[k(q,r)];if(t)cells.push({q,r,type:t})}
+  cells.sort((a,b)=>a.r-b.r||a.q-b.q);
+  return {format:'talia-kart-map',version:1,name:map.name,coords:'axial_pointy',shape:map.shape,cells};
+}
+function exportTxt(){const o=exportObj();return JSON.stringify(o,null,2).replace(/\{\n\s+"q": (-?\d+),\n\s+"r": (-?\d+),\n\s+"type": ("[a-z_]+")\n\s+\}/g,'{"q": $1, "r": $2, "type": $3}')}
+let downloads=null;
+if(window.claude&&claude.use)claude.use('downloads').then(d=>{downloads=d;$('dl').hidden=!d}).catch(()=>{});
+$('exp').onclick=()=>{$('expTxt').value=exportTxt();$('dExp').classList.add('on')};
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('expTxt').value);toast('Skopiowano JSON')}catch(e){$('expTxt').select();toast('Zaznaczono tekst: skopiuj Cmd+C')}};
+$('dl').onclick=async()=>{if(!downloads)return;const fn=(map.name||'mapa').toLowerCase().replace(/[^a-z0-9ąćęłńóśźż]+/gi,'_').replace(/^_|_$/g,'')||'mapa';
+  try{await downloads.save({filename:fn+'.json',data:$('expTxt').value});toast('Zapisano plik')}catch(e){toast('Nie udało się pobrać, użyj Kopiuj')}};
+$('imp').onclick=()=>{$('impTxt').value='';$('impErr').textContent='';$('dImp').classList.add('on')};
+$('file').onchange=async e=>{const f=e.target.files[0];if(f)$('impTxt').value=await f.text()};
+$('impGo').onclick=()=>{
+  try{
+    const o=JSON.parse($('impTxt').value), ok=new Set(TYPES.map(t=>t.id).filter(t=>t&&t!=='ship'));
+    if(!o||!o.shape||!Array.isArray(o.cells))throw new Error('Brak pól shape lub cells');
+    const s=o.shape.type==='rect'?{type:'rect',width:clamp(o.shape.width,2,24,9),height:clamp(o.shape.height,2,24,9)}:{type:'hex',radius:clamp(o.shape.radius,1,12,4)};
+    const cells={};for(const c of o.cells){if(ok.has(c.type)&&Number.isInteger(c.q)&&Number.isInteger(c.r))cells[k(c.q,c.r)]=c.type}
+    snapshot();map={name:String(o.name||'Zaimportowana mapa').slice(0,80),shape:s,cells};libKey=null;
+    syncShapeUI();draw();persist();renderLib();$('dImp').classList.remove('on');toast('Wczytano mapę');
+  }catch(err){$('impErr').textContent='Nie mogę odczytać: '+err.message}
+};
+document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('.dlg').classList.remove('on'));
+document.querySelectorAll('.dlg').forEach(d=>d.addEventListener('click',e=>{if(e.target===d)d.classList.remove('on')}));
+
+/* pole widzenia */
+const DIRS=[[1,0],[0,1],[-1,1],[-1,0],[0,-1],[1,-1]];
+let ship=store.get('hexmap.ship',null);
+let hover=null;
+const los=Object.assign({v:'edge',m:'fire',shape:'cone',arc:'120',range:4,small:false,rule:'both',varc:'120'},store.get('hexmap.los',{}));
+const RAYS={FRONT1:['Przód',[0]],FRONT3:['Przód + skosy',[5,0,1]],SIDES4:['Boki',[1,2,4,5]],REAR1:['Tył',[3]],REAR3:['Tył + skosy',[2,3,4]],ALL6:['Wszystkie',[0,1,2,3,4,5]]};
+const CONES={60:'Kąt 60°',120:'Kąt 120°',180:'Kąt 180°',240:'Kąt 240°',360:'Dookoła 360°'};
+const SEC6=[['Przód','#5fe1ff'],['Prawy przód','#4f8dff'],['Prawy tył','#a070ff'],['Tył','#ff4d5e'],['Lewy tył','#e07bd0'],['Lewy przód','#3fd0a0']];
+const SEC4=[['Przód (2 ściany)','#5fe1ff'],['Prawy bok','#4f8dff'],['Tył (2 ściany)','#ff4d5e'],['Lewy bok','#3fd0a0']];
+const TIE='#ffffff';
+function saveLos(){store.set('hexmap.ship',ship);store.set('hexmap.los',los)}
+function rotate(d){if(!ship)return;ship.f=(ship.f+d+6)%6;saveLos();draw()}
+const dist=(a,b)=>Math.max(Math.abs(a[0]-b[0]),Math.abs(a[1]-b[1]),Math.abs(a[0]+a[1]-b[0]-b[1]));
+function blocks(q,r){const t=map.cells[k(q,r)];return t==='big_asteroid'||(los.small&&t==='small_asteroid')}
+function roundAx(q,r){const s=-q-r;let rq=Math.round(q),rr=Math.round(r),rs=Math.round(s);const dq=Math.abs(rq-q),dr=Math.abs(rr-r),ds=Math.abs(rs-s);if(dq>dr&&dq>ds)rq=-rr-rs;else if(dr>ds)rr=-rq-rs;return [rq,rr]}
+function linePath(a,b,n){const N=dist(a,b),out=[];for(let i=1;i<N;i++){const t=i/N;out.push(roundAx(a[0]+(b[0]-a[0])*t+n*1e-6,a[1]+(b[1]-a[1])*t+n*1e-6))}return out}
+function seen(a,b){const A=clearLine(a,b,1),B=clearLine(a,b,-1);return los.rule==='any'?(A&&B):(A||B)}
+function clearLine(a,b,n){const N=dist(a,b);for(let i=1;i<N;i++){const t=i/N,h=roundAx(a[0]+(b[0]-a[0])*t+n*1e-6,a[1]+(b[1]-a[1])*t+n*1e-6);if(blocks(h[0],h[1]))return false}return true}
+function faceAng(){return ship.f*60+(los.v==='corner'?30:0)}
+function relAng(q,r){const [x0,y0]=px(ship.q,ship.r),[x,y]=px(q,r);let a=Math.atan2(y-y0,x-x0)*180/Math.PI-faceAng();a=((a%360)+540)%360-180;return a}
+function fireSets(hs,set){
+  const vis=new Set(),hid=new Set(),rays=[],o=[ship.q,ship.r];
+  if(los.shape==='rays'){
+    for(const rel of (RAYS[los.arc]||RAYS.FRONT1)[1]){
+      const i=(ship.f+rel+6)%6;let cur=o,stop=false,last=o;
+      const step=los.v==='corner'?[DIRS[i][0]+DIRS[(i+1)%6][0],DIRS[i][1]+DIRS[(i+1)%6][1]]:DIRS[i];
+      for(;;){
+        if(los.v==='corner'){const a=DIRS[i],b=DIRS[(i+1)%6];if(!stop&&blocks(cur[0]+a[0],cur[1]+a[1])&&blocks(cur[0]+b[0],cur[1]+b[1]))stop=true}
+        const nx=[cur[0]+step[0],cur[1]+step[1]];
+        if(!set.has(k(...nx))||dist(o,nx)>los.range)break;
+        if(stop)hid.add(k(...nx));else{vis.add(k(...nx));last=nx;if(blocks(...nx))stop=true}
+        cur=nx;
+      }
+      if(last!==o)rays.push(last);
+    }
+  }else{
+    const half=+los.arc/2;
+    for(const [q,r] of hs){
+      if(q===o[0]&&r===o[1])continue;
+      if(dist(o,[q,r])>los.range)continue;
+      if(half<180&&Math.abs(relAng(q,r))>half+1e-6)continue;
+      (seen(o,[q,r])?vis:hid).add(k(q,r));
+    }
+  }
+  return {vis,hid,rays};
+}
+function viewData(hs){
+  const [sx,sy]=px(ship.q,ship.r),R=(los.range+.5)*S*R3,half=+los.varc/2,F=faceAng(),full=half>=180;
+  const segs=[],own=k(ship.q,ship.r);
+  for(const [q,r] of hs){if(k(q,r)===own||!blocks(q,r))continue;const [x,y]=px(q,r);const c=[];for(let i=0;i<6;i++){const a=(60*i-30)*Math.PI/180;c.push([x+Math.cos(a)*S,y+Math.sin(a)*S])}
+    for(let i=0;i<6;i++)segs.push({a:c[i],b:c[(i+1)%6],h:k(q,r)})}
+  const cast=(ang,skip)=>{const dx=Math.cos(ang),dy=Math.sin(ang);let best=R;
+    for(const g of segs){if(skip&&g.h===skip)continue;const ex=g.b[0]-g.a[0],ey=g.b[1]-g.a[1],den=dx*ey-dy*ex;if(Math.abs(den)<1e-12)continue;
+      const wx=g.a[0]-sx,wy=g.a[1]-sy,t=(wx*ey-wy*ex)/den,u=(wx*dy-wy*dx)/den;if(t>1e-9&&u>=0&&u<=1&&t<best)best=t}
+    return best};
+  const inArc=a=>{let d=((a-F)%360+540)%360-180;return full||Math.abs(d)<=half+1e-9};
+  let angs=[];const lo=full?0:F-half,hi=full?360:F+half;
+  for(let a=lo;a<=hi+1e-9;a+=.5)angs.push(a);
+  for(const g of segs)for(const p of [g.a,g.b]){const a=Math.atan2(p[1]-sy,p[0]-sx)*180/Math.PI;for(const d of [-.02,0,.02]){let b=a+d;while(b<lo)b+=360;while(b>lo+360)b-=360;if(b>=lo&&b<=hi&&inArc(b))angs.push(b)}}
+  if(!full)angs.push(hi);
+  angs.sort((x,y)=>x-y);
+  const poly=full?[]:[[sx,sy]];
+  for(const a of angs){const t=cast(a*Math.PI/180);poly.push([sx+Math.cos(a*Math.PI/180)*t,sy+Math.sin(a*Math.PI/180)*t])}
+  const lit=(x,y,hk)=>{const dx=x-sx,dy=y-sy,d=Math.hypot(dx,dy);if(d<1e-9)return true;const a=Math.atan2(dy,dx)*180/Math.PI;if(!inArc(a))return false;return cast(Math.atan2(dy,dx),hk)>=d-1e-6};
+  const cls=[];
+  for(const [q,r] of hs){if(k(q,r)===own||dist([ship.q,ship.r],[q,r])>los.range)continue;
+    const [x,y]=px(q,r),pts=[[x,y]];for(let i=0;i<6;i++){const a=(60*i-30)*Math.PI/180;pts.push([x+Math.cos(a)*(S*.82),y+Math.sin(a)*(S*.82)])}
+    const hk=blocks(q,r)?k(q,r):null;
+    const inside=pts.filter(p=>{const a=Math.atan2(p[1]-sy,p[0]-sx)*180/Math.PI;return inArc(a)});
+    if(!inside.length)continue;
+    const n=pts.filter(p=>lit(p[0],p[1],hk)).length;
+    cls.push([q,r,n===pts.length?'full':n>0?'part':'none'])}
+  return {poly,cls,R};
+}
+function sectorOf(q,r){
+  const a=relAng(q,r),abs=Math.abs(a),e=1e-6;
+  if(los.v==='edge'){if(Math.abs(abs%60-30)<e)return -1;return ((Math.round(a/60))%6+6)%6}
+  if(Math.abs(abs-60)<e||Math.abs(abs-120)<e)return -1;
+  return abs<60?0:abs>120?2:(a>0?1:3);
+}
+function losLayer(hs){
+  if(!ship)return '';
+  const set=new Set(hs.map(h=>k(...h)));
+  if(!set.has(k(ship.q,ship.r))){return ''}
+  const [sx,sy]=px(ship.q,ship.r);let out='<g pointer-events="none">';
+  const poly=(q,r,fill,op,stroke)=>{const [x,y]=px(q,r);return `<polygon points="${corners(x,y,S-1.1)}" fill="${fill}" fill-opacity="${op}" stroke="${stroke||fill}" stroke-width=".9"/>`};
+  const legend=[];let hint='';
+  if(los.m==='sectors'){
+    $('losLine').textContent='';
+    const names=los.v==='edge'?SEC6:SEC4,cnt={};
+    for(const [q,r] of hs){if(q===ship.q&&r===ship.r)continue;const s=sectorOf(q,r);cnt[s]=(cnt[s]||0)+1;
+      out+=s<0?`${poly(q,r,TIE,.16,'#ffffffaa')}<circle cx="${px(q,r)[0]}" cy="${px(q,r)[1]}" r="1.4" fill="#fff"/>`:poly(q,r,names[s][1],.3)}
+    names.forEach((n,i)=>legend.push([n[1],n[0],cnt[i]||0]));legend.push([TIE,'Na granicy (sporne pole)',cnt[-1]||0]);
+    hint=los.v==='edge'?'Tak liczy gra teraz: 6 sektorów po 60°. Pola na skosach leżą dokładnie na granicy dwóch sektorów, gra po cichu przydziela je jednemu.'
+      :'Przód na róg: z przodu i z tyłu są po dwie ściany, po bokach po jednej. Sporne zostają pola na skosach, jak przy ścianie.';
+    // granice sektorów
+    const R=(map.shape.radius||12)*S*2.2, bounds=los.v==='edge'?[30,90,150,210,270,330]:[60,120,240,300];
+    for(const b of bounds){const a=(faceAng()+b)*Math.PI/180;out+=`<line x1="${sx}" y1="${sy}" x2="${sx+Math.cos(a)*R}" y2="${sy+Math.sin(a)*R}" stroke="#fff" stroke-opacity=".35" stroke-width=".6" stroke-dasharray="2 1.5"/>`}
+  }else if(los.m==='view'){
+    $('losLine').textContent='';
+    const r=viewData(hs);
+    out+=`<clipPath id="bclip">${hs.map(([q,rr])=>{const [x,y]=px(q,rr);return `<polygon points="${corners(x,y,S+.2)}"/>`}).join('')}</clipPath>`;
+    out+=`<polygon clip-path="url(#bclip)" points="${r.poly.map(p=>p[0].toFixed(2)+','+p[1].toFixed(2)).join(' ')}" fill="#fff6c8" fill-opacity=".26" stroke="#ffe27a" stroke-opacity=".8" stroke-width=".5" stroke-linejoin="round"/>`;
+    for(const [q,rr,c] of r.cls){const [x,y]=px(q,rr);
+      if(c==='full')out+=`<polygon points="${corners(x,y,S-1.1)}" fill="none" stroke="#5fe1ff" stroke-width="1"/>`;
+      else if(c==='part')out+=`<polygon points="${corners(x,y,S-1.1)}" fill="none" stroke="#5fe1ff" stroke-width=".8" stroke-dasharray="1.6 1.2" stroke-opacity=".85"/>`;
+      else out+=`<polygon points="${corners(x,y,S-1.1)}" fill="#000" fill-opacity=".35" stroke="none"/>`}
+    if(+los.varc<360){const R=r.R;for(const sg of [-1,1]){const a=(faceAng()+sg*los.varc/2)*Math.PI/180;out+=`<line x1="${sx}" y1="${sy}" x2="${sx+Math.cos(a)*R}" y2="${sy+Math.sin(a)*R}" stroke="#ffe27a" stroke-opacity=".6" stroke-width=".6" stroke-dasharray="2 1.5"/>`}}
+    const n=t=>r.cls.filter(c=>c[2]===t).length;
+    legend.push(['#fff6c8','Obszar, który statek widzi (światło)',''],['#5fe1ff','Pole widoczne w całości',n('full')],['#2a6f86','Pole widoczne częściowo (obrys przerywany)',n('part')],['#000000','W sektorze, ale całe w cieniu',n('none')]);
+    hint='Dokładny widok: promienie ze środka statku, każda asteroida rzuca cień całym heksem. Widać, przez które szczeliny między asteroidami statek dosięga dalszych pól. Pole „w całości” = środek i wszystkie rogi w świetle.';
+  }else{
+    const {vis,hid,rays}=fireSets(hs,set);
+    for(const key of hid){const [q,r]=key.split(',').map(Number);out+=poly(q,r,'#ff4d5e',.18,'#ff4d5e88')}
+    for(const key of vis){const [q,r]=key.split(',').map(Number);out+=poly(q,r,'#5fe1ff',.28)}
+    for(const [q,r] of rays){const [x,y]=px(q,r);out+=`<line x1="${sx}" y1="${sy}" x2="${x}" y2="${y}" stroke="#5fe1ff" stroke-width=".8" stroke-opacity=".8"/>`}
+    if(los.shape==='cone'&&+los.arc<360){const R=los.range*S*R3+S*.6;for(const sg of [-1,1]){const a=(faceAng()+sg*los.arc/2)*Math.PI/180;out+=`<line x1="${sx}" y1="${sy}" x2="${sx+Math.cos(a)*R}" y2="${sy+Math.sin(a)*R}" stroke="#5fe1ff" stroke-opacity=".7" stroke-width=".7" stroke-dasharray="2 1.5"/>`}}
+    if(los.shape==='cone'&&hover&&!(hover[0]===ship.q&&hover[1]===ship.r)){
+      const o=[ship.q,ship.r],paths=[linePath(o,hover,1),linePath(o,hover,-1)],mark=new Map();
+      for(const pth of paths)for(const h of pth){const kk=k(...h);if(blocks(...h))mark.set(kk,'b');else if(!mark.has(kk))mark.set(kk,'p')}
+      for(const [kk,m] of mark){const [q,r]=kk.split(',').map(Number),[x,y]=px(q,r);out+=`<polygon points="${corners(x,y,S-1.6)}" fill="none" stroke="${m==='b'?'#ff4d5e':'#ffffff'}" stroke-width="${m==='b'?1.6:.9}" stroke-dasharray="${m==='b'?'':'1.5 1'}"/>`}
+      const ok=seen(o,hover),[hx,hy]=px(...hover);
+      out+=`<line x1="${sx}" y1="${sy}" x2="${hx}" y2="${hy}" stroke="${ok?'#ffffff':'#ff4d5e'}" stroke-width=".9"/><circle cx="${hx}" cy="${hy}" r="1.6" fill="${ok?'#ffffff':'#ff4d5e'}"/>`;
+      $('losLine').textContent=`Linia do pola (${hover[0]}, ${hover[1]}): ${ok?'widać':'zasłonięta'}${mark.size?`, pól na drodze: ${mark.size}`:''}.`;
+    }else $('losLine').textContent=los.shape==='cone'?'Najedź na dowolne pole, żeby zobaczyć linię widzenia.':'';
+    legend.push(['#5fe1ff','Widać (można strzelić)',vis.size],['#ff4d5e','W zasięgu, ale zasłonięte',hid.size]);
+    hint=los.shape==='rays'
+      ?(los.v==='edge'?'Jak w grze: strzał leci prosto rzędem heksów i zatrzymuje się na pierwszej przeszkodzie.'
+        :'Przy rogu prosta linia biegnie po krawędzi między dwoma polami i trafia co drugie pole. Tu zasłania ją dopiero przeszkoda po obu stronach krawędzi.')
+      :'Linia od środka statku do środka pola. Pole jest zasłonięte, gdy linia przechodzi przez asteroidę; samo pole z asteroidą da się trafić. Białe obrysy: pola, przez które biegnie linia, czerwony: to, które zasłania.';
+  }
+  // statek: zaznaczony przód heksu
+  const fa=faceAng(),cp=a=>[sx+Math.cos(a*Math.PI/180)*(S-.4),sy+Math.sin(a*Math.PI/180)*(S-.4)];
+  const segs=los.v==='edge'?[[fa-30,fa+30]]:[[fa-60,fa],[fa,fa+60]];
+  out+=`<polygon points="${corners(sx,sy,S-.4)}" fill="#0b1630" stroke="#5fe1ff" stroke-width=".8"/>`;
+  for(const [a,b] of segs){const p1=cp(a),p2=cp(b);out+=`<line x1="${p1[0]}" y1="${p1[1]}" x2="${p2[0]}" y2="${p2[1]}" stroke="#ffb547" stroke-width="1.8" stroke-linecap="round"/>`}
+  if(los.v==='corner'){const c=cp(fa);out+=`<circle cx="${c[0]}" cy="${c[1]}" r="1.3" fill="#ffb547"/>`}
+  out+=`<path transform="translate(${sx} ${sy}) rotate(${fa})" d="M6 0L-4 -4.5L-2 0L-4 4.5Z" fill="#e6ecf8" stroke="#0b1630" stroke-width=".4"/></g>`;
+  $('legend').innerHTML=legend.map(l=>`<div><i style="background:${l[0]}${l[0]===TIE?'55':''}"></i>${l[1]}${l[2]===''?'':`: <b>${l[2]}</b>`}</div>`).join('');
+  $('losHint').textContent=hint;
+  return out;
+}
+function syncLosUI(){
+  document.querySelectorAll('#segV button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===los.v));
+  document.querySelectorAll('#segM button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===los.m));
+  const view=los.m==='view',ak=view?'varc':'arc';
+  $('fireOpts').style.display=los.m==='sectors'?'none':'block';
+  $('shapeRow').style.display=view?'none':'flex';
+  $('edgeRule').parentElement.style.display=view?'none':'flex';
+  $('losShape').value=los.shape;
+  const opts=view||los.shape==='cone'?CONES:RAYS;
+  if(!(los[ak] in opts))los[ak]=opts===RAYS?'FRONT1':'120';
+  $('losArc').innerHTML=Object.entries(opts).map(([v,n])=>`<option value="${v}">${Array.isArray(n)?n[0]:n}</option>`).join('');
+  $('losArc').value=los[ak];$('losRange').value=los.range;$('smallBlocks').checked=los.small;
+  $('edgeRule').value=los.rule;
+  if(!ship){$('losLine').textContent='';$('legend').innerHTML='';$('losHint').textContent='Postaw statek testowy na planszy, żeby zobaczyć jego pole widzenia.'}
+}
+function losChanged(){saveLos();syncLosUI();draw()}
+$('segV').onclick=e=>{const b=e.target.closest('button');if(b){los.v=b.dataset.v;losChanged()}};
+$('segM').onclick=e=>{const b=e.target.closest('button');if(b){los.m=b.dataset.m;losChanged()}};
+$('losShape').onchange=()=>{los.shape=$('losShape').value;losChanged()};
+$('losArc').onchange=()=>{los[los.m==='view'?'varc':'arc']=$('losArc').value;losChanged()};
+$('losRange').onchange=()=>{los.range=clamp($('losRange').value,1,12,4);losChanged()};
+$('edgeRule').onchange=()=>{los.rule=$('edgeRule').value;losChanged()};
+$('smallBlocks').onchange=()=>{los.small=$('smallBlocks').checked;losChanged()};
+function removeShip(){ship=null;saveLos();syncLosUI();draw()}
+$('rmShip').onclick=removeShip;
+$('rotL').onclick=()=>rotate(-1);$('rotR').onclick=()=>rotate(1);
+
+let tt;function toast(m){const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),1800)}
+
+$('showC').checked=store.get('hexmap.showC',false);
+$('sym').checked=store.get('hexmap.sym',true);
+renderTools();syncShapeUI();syncLosUI();draw();renderLib();btns();
+}
+</script>
+</body>
+</html>
